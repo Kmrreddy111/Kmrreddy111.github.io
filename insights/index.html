@@ -5,9 +5,9 @@
 <small>MANJUNATH REDDY &nbsp; / &nbsp; PORTFOLIO</small>
 <header><h1>Portfolio analytics</h1><button id="login" disabled>Sign in with Google</button></header>
 <p id="status" role="status">Loading secure sign-in…</p>
-<div id="panel" hidden><nav><select id="period" aria-label="Date range"><option value="1">Last 24 hours</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select><select id="device" aria-label="Device"><option>All devices</option><option>Desktop</option><option>Mobile</option><option>Tablet</option></select><button id="export">Export CSV</button><button id="copy">Create campaign link</button><label><input type="checkbox" id="alert">Highlight new visits</label></nav>
+<div id="panel" hidden><nav><select id="period" aria-label="Date range"><option value="1">Last 24 hours</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select><select id="device" aria-label="Device"><option>All devices</option><option>Desktop</option><option>Mobile</option><option>Tablet</option></select><button id="export">Export CSV</button><button id="copy">Create campaign link</button><label><input type="checkbox" id="alert">Highlight new visits</label><label><input type="checkbox" id="tests">Include test visits</label></nav>
 <section id="stats"></section><article id="charts"></article><aside id="paths"></aside>
-<p>Counts include consenting browsers only. Live means active in the last 75 seconds. Time is visible tab time. Up to 10,000 recent events are included. The verification campaign is excluded.</p></div>
+<p>Counts include consenting browsers only. Live means active in the last 75 seconds. Time is visible tab time. Up to 10,000 recent events are included. Test visits are excluded by default.</p></div>
 <footer><a href="/">View portfolio</a></footer></main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -24,7 +24,7 @@ function clearData(){
 function render(){
  if(!allowed)return;
  const now=Date.now(),sessions=new Map(),visitors=new Set(),live=new Set();
- rows=events.filter(e=>e.at>=now-86400000*Number($('period').value)&&($('device').selectedIndex===0||e.device===$('device').value)&&e.campaign!=='portfolio_verification');
+ rows=events.filter(e=>e.at>=now-86400000*Number($('period').value)&&($('device').selectedIndex===0||e.device===$('device').value)&&($('tests').checked||e.campaign!=='portfolio_verification'));
  for(const e of rows){
    visitors.add(e.vid);
    if(!sessions.has(e.sid))sessions.set(e.sid,[]);
@@ -33,7 +33,7 @@ function render(){
  const groups=[...sessions.values()],latest=groups.map(g=>g.at(-1)),clicks=rows.filter(e=>e.kind==='click');
  for(const e of latest)if(now-e.at<75000&&e.kind!=='leave')live.add(e.vid);
  const avg=k=>Math.round(latest.reduce((a,e)=>a+e[k],0)/(latest.length||1));
- const stats=$('stats'),charts=$('charts'),paths=$('paths');stats.replaceChildren();charts.replaceChildren();paths.replaceChildren();
+ const stats=$('stats'),charts=$('charts'),paths=$('paths');const openPaths=new Set([...paths.querySelectorAll('details[open]')].map(d=>d.dataset.session));stats.replaceChildren();charts.replaceChildren();paths.replaceChildren();
  for(const [label,n] of [['Live now',live.size],['Browsers',visitors.size],['Sessions',groups.length],['Clicks',clicks.length],['Avg. time',avg('seconds')+'s'],['Avg. scroll',avg('depth')+'%']]){
  const card=el('aside',stats);el('small',card,label);el('strong',card,n)}
  function bars(title,list,key){
@@ -47,11 +47,11 @@ function render(){
  for(const [title,k] of [['Referral sources','source'],['Campaigns','campaign'],['Devices','device'],['Browsers','browser']])bars(title,latest,e=>e[k]);
  el('h2',paths,'Recent journeys');
  for(const g of groups.sort((a,b)=>b.at(-1).at-a.at(-1).at).slice(0,30)){
-  const e=g.at(-1),d=el('details',paths);el('summary',d,[new Date(e.at).toLocaleString(),e.source,e.device,e.seconds+'s',e.depth+'% scroll'].join(' · '));
+  const e=g.at(-1),d=el('details',paths);d.dataset.session=e.sid;d.open=openPaths.has(e.sid);el('summary',d,[new Date(e.at).toLocaleString(),e.source,e.device,e.seconds+'s',e.depth+'% scroll'].join(' · '));
   for(const a of g.filter(x=>x.kind!=='pulse'))el('p',d,new Date(a.at).toLocaleTimeString()+' · '+a.kind+' · '+a.label)
  }
 }
-$('period').onchange=$('device').onchange=render;setInterval(render,30000);
+$('tests').onchange=$('period').onchange=$('device').onchange=render;setInterval(render,30000);
 $('copy').onclick=async()=>{const c=prompt('Campaign name (letters, numbers, dots, underscores or hyphens)');if(!c)return;if(!/^[a-zA-Z0-9_.-]{1,80}$/.test(c))return alert('Use 1–80 valid characters.');const url='https://kmrreddy111.github.io/?utm_campaign='+c;try{await navigator.clipboard.writeText(url);statusLine.textContent='Campaign link copied.'}catch{prompt('Copy link',url)}};
 $('export').onclick=()=>{
  const keys=['at','sid','kind','label','seconds','depth','device','browser','source','campaign'];
@@ -69,7 +69,7 @@ try{
   query=firebase.database().ref('activity').orderByChild('at').limitToLast(10000);
   query.on('value',snapshot=>{
     const previous=events.at(-1)?.at,items=[];snapshot.forEach(s=>{items.push(s.val())});events=items;
-    const fresh=allowed&&$('alert').checked&&events.some(e=>e.kind==='visit'&&e.at>(previous||0));
+    const fresh=allowed&&$('alert').checked&&events.some(e=>e.kind==='visit'&&($('tests').checked||e.campaign!=='portfolio_verification')&&e.at>(previous||0));
     allowed=true;$('panel').hidden=false;statusLine.textContent=(fresh?'New visit · ':'')+'Updated '+new Date().toLocaleTimeString();render();
   },()=>{clearData();statusLine.textContent='Access denied. Sign out and use the owner account.'});
  })).catch(()=>statusLine.textContent='Allow session storage and reload to sign in.');
